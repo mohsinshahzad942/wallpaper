@@ -36,7 +36,10 @@ The rain was rebuilt to look like real rain rather than uniform lines:
   so far drops splash near the horizon and close ones splash at the bottom of the screen.
 - **Splashes.** Each impact leaves a flattened ripple ring and throws a small crown of droplets
   that arc under gravity.
-- **Gusty wind.** A slowly varying wind tilts the rain, with near drops reacting a little more.
+- **Wind and gusts.** A slowly swaying wind tilts the rain. Every few seconds a gust sweeps across
+  the screen, bending the rain hard as it passes and carrying blown spray and mist with it.
+- **Hazard lights** blink amber in the side-mirror indicators only; the headlights stay dark
+  until you press Flash Headlights.
 - **Tapered streaks.** Drops are soft motion-blurred streaks with a fading tail, and they light
   up when lightning flashes.
 - **Mist** drifts low over the road, and water beads run over the button and drip off it.

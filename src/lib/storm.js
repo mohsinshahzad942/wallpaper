@@ -10,8 +10,11 @@
 //    splash low on screen (the nearest pass the camera without landing).
 //  - splashes: a flattened ripple ring plus a small crown of droplets that
 //    arc under gravity, both scaled by depth.
-//  - wind: a slow, gusty wind made of layered sines tilts all streaks,
+//  - wind: a slow, swaying wind made of layered sines tilts all streaks,
 //    with near drops reacting a little more (parallax).
+//  - gusts: every few seconds a front of strong wind sweeps across the
+//    screen, bending the rain as it passes, carrying blown spray streaks
+//    and a pale sheet of wind-driven rain, and pushing the mist along.
 //  - streaks are tapered sprites (transparent tail, bright leading bead)
 //    instead of flat lines, and pick up light when the lightning flashes.
 //  - a faint low mist drifts across the road.
@@ -94,6 +97,9 @@ export function createStorm(canvas, getButtonRect) {
   let spray = [] // crown droplets
   let runoff = [] // water on / dripping off the button
   let mist = []
+  let gusts = [] // fronts of strong wind sweeping across the scene
+  let wisps = [] // wind-blown spray carried by a gust
+  let nextGust = 2500
   let hover = false
   let strikeAt = 0
   let bolts = []
@@ -136,6 +142,7 @@ export function createStorm(canvas, getButtonRect) {
     drops = Array.from({ length: count }, () => newDrop({}, true))
     splashes = []
     spray = []
+    wisps = []
     const { oy, sc } = layout()
     const horizon = oy + HORIZON * sc
     mist = Array.from({ length: 7 }, () => ({
@@ -157,6 +164,16 @@ export function createStorm(canvas, getButtonRect) {
     )
   }
 
+  // extra leftward wind at screen x from any gust passing through
+  function gustAt(x) {
+    let v = 0
+    for (const q of gusts) {
+      const d = (x - q.x) / q.width
+      v += q.str * Math.exp(-d * d)
+    }
+    return v
+  }
+
   function splash(x, y, z) {
     if (splashes.length < 700) {
       splashes.push({ x, y, r: 0, max: lerp(1.5, 13, z) * rand(0.7, 1.2), life: 1, z })
@@ -167,7 +184,7 @@ export function createStorm(canvas, getButtonRect) {
         spray.push({
           x,
           y,
-          vx: rand(-1, 1) * lerp(0.4, 2.2, z),
+          vx: rand(-1, 1) * lerp(0.4, 2.2, z) - gustAt(x) * 2.5 * z,
           vy: -rand(0.6, 1.4) * lerp(0.8, 3.4, z),
           size: lerp(0.4, 1.4, z),
           floor: y,
@@ -247,27 +264,73 @@ export function createStorm(canvas, getButtonRect) {
     const ds = t - strikeAt
     const flash = strikeAt && ds < 900 ? Math.exp(-ds / 135) + 0.55 * Math.exp(-(((ds - 210) / 45) ** 2)) : 0
 
-    // tail lights / headlights glow (positions match the car in the photo)
-    const lampLit = strikeAt && ds < 470
-    const phase = still ? 1 : 0.54 + 0.46 * Math.tanh(4 * Math.sin(t / 245))
-    for (const side of [-1, 1]) {
-      const x = w / 2 + side * 0.098 * iw
-      const y = h / 2 + 0.237 * ih
-      lamp(x, y, iw * 0.025, ih * 0.018, `rgba(255,130,22,${phase * 0.57})`)
-      lamp(x, y, iw * 0.01, ih * 0.004, `rgba(255,194,62,${phase})`)
-      lamp(x, y + ih * 0.096, iw * 0.013, ih * 0.061, `rgba(255,129,32,${phase * 0.21})`)
-      if (lampLit) {
-        const a = Math.max(0, 1 - ds / 470)
+    // hazard indicators: blink only in the side-mirror repeaters
+    // (positions measured on the 1536x1024 photo, mirrors at y≈665)
+    const blink = still ? 1 : 0.5 + 0.5 * Math.tanh(5 * Math.sin(t / 245))
+    for (const ix of [590, 932]) {
+      const x = w / 2 + ((ix - IMG_W / 2) / IMG_W) * iw
+      const y = h / 2 + ((665 - IMG_H / 2) / IMG_H) * ih
+      lamp(x, y, iw * 0.022, ih * 0.016, `rgba(255,128,20,${blink * 0.42})`)
+      lamp(x, y, iw * 0.0075, ih * 0.0032, `rgba(255,196,70,${blink})`)
+      lamp(x, y + ih * 0.004, iw * 0.0035, ih * 0.0016, `rgba(255,240,200,${blink * 0.9})`)
+    }
+
+    // headlights only light up on the "Flash headlights" strike
+    if (strikeAt && ds < 470) {
+      const a = Math.max(0, 1 - ds / 470)
+      for (const side of [-1, 1]) {
+        const x = w / 2 + side * 0.098 * iw
+        const y = h / 2 + 0.237 * ih
         lamp(x - side * iw * 0.014, y + ih * 0.005, iw * 0.09, ih * 0.062, `rgba(207,233,255,${a * 0.68})`)
         lamp(x - side * iw * 0.014, y + ih * 0.005, iw * 0.024, ih * 0.009, `rgba(255,255,255,${a})`)
         lamp(x, y + ih * 0.105, iw * 0.04, ih * 0.13, `rgba(190,219,255,${a * 0.48})`)
       }
     }
 
-    // low mist drifting over the road
+    // gusts: every few seconds a front of strong wind sweeps right-to-left
+    if (!still) {
+      if (t > nextGust) {
+        const width = rand(0.22, 0.38) * w
+        gusts.push({ x: w + width * 1.6, v: rand(0.75, 1.25) * (w / 2600), width, str: rand(0.4, 0.75) })
+        nextGust = t + rand(3500, 8500)
+      }
+      for (const q of gusts) {
+        q.x -= q.v * k * 16.667
+        // spray torn off the rain and carried sideways by the gust
+        let n = q.str * 5 * k
+        while (n > 0 && wisps.length < 450) {
+          if (Math.random() < n) {
+            const y = h * Math.pow(Math.random(), 0.6)
+            wisps.push({
+              x: q.x + rand(-0.7, 0.7) * q.width,
+              y,
+              vx: -rand(9, 18) * q.str,
+              vy: rand(1.5, 4),
+              len: rand(50, 170),
+              wid: rand(2, 7),
+              a: rand(0.04, 0.11) * q.str * 1.6,
+              life: 1,
+            })
+          }
+          n -= 1
+        }
+      }
+      gusts = gusts.filter((q) => q.x > -q.width * 1.6)
+    }
+
+    // the gust as a whole: a pale sheet of blown rain moving across
+    for (const q of gusts) {
+      g.globalAlpha = q.str * 0.16 * (1 + flash)
+      g.drawImage(mistSprite, q.x - q.width * 1.2, h * 0.35, q.width * 2.4, h * 0.9)
+      g.globalAlpha = q.str * 0.1 * (1 + flash)
+      g.drawImage(mistSprite, q.x - q.width, h * 0.05, q.width * 2, h * 0.55)
+    }
+    g.globalAlpha = 1
+
+    // low mist drifting over the road, pushed faster by gusts
     for (const m of mist) {
       if (!still) {
-        m.x -= m.v * k
+        m.x -= (m.v + gustAt(m.x) * 7) * k
         if (m.x < -m.r) m.x = w + m.r
       }
       g.globalAlpha = m.a * (1 + flash * 1.5)
@@ -312,7 +375,7 @@ export function createStorm(canvas, getButtonRect) {
     // falling rain
     const wd = wind(t)
     for (const d of drops) {
-      const vx = wd * d.speed * lerp(0.85, 1.15, d.z)
+      const vx = (wd - gustAt(d.x) * lerp(0.7, 1.2, d.z)) * d.speed * lerp(0.85, 1.15, d.z)
       const vy = d.speed
       if (!still) {
         const oldY = d.y
@@ -342,6 +405,25 @@ export function createStorm(canvas, getButtonRect) {
     }
     g.setTransform(dpr, 0, 0, dpr, 0, 0)
     g.globalAlpha = 1
+
+    // wind-blown spray streaks
+    for (const p of wisps) {
+      if (!still) {
+        p.x += p.vx * k
+        p.y += p.vy * k
+        p.life -= 0.022 * k
+      }
+      if (p.life <= 0) continue
+      const ang = Math.atan2(p.vx, p.vy)
+      const c = Math.cos(ang)
+      const sn = Math.sin(ang)
+      g.setTransform(dpr * c, -dpr * sn, dpr * sn, dpr * c, dpr * p.x, dpr * p.y)
+      g.globalAlpha = p.a * Math.sin(Math.PI * p.life) * (1 + flash * 2)
+      g.drawImage(streak, -p.wid / 2, -p.len, p.wid, p.len)
+    }
+    g.setTransform(dpr, 0, 0, dpr, 0, 0)
+    g.globalAlpha = 1
+    wisps = wisps.filter((p) => p.life > 0 && p.x > -200)
 
     // water running over the button while hovered, then dripping off
     if (!still && hover && Math.random() < 0.65 * k) {
