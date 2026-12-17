@@ -4,6 +4,8 @@ An animated rainy-night wallpaper page: a 2020 Mazda3 Hatchback on a forest road
 with live rain, splashes, glowing tail lights and a "Flash headlights" button that triggers
 lightning and thunder. Built with **React + Vite**.
 
+**Live site:** https://mohsinshahzad942.github.io/wallpaper/
+
 ## Run it
 
 ```bash
@@ -40,3 +42,8 @@ The rain was rebuilt to look like real rain rather than uniform lines:
 - **Mist** drifts low over the road, and water beads run over the button and drip off it.
 
 Users with "reduce motion" turned on get a still frame.
+
+## Deploying
+
+Every push to `main` rebuilds the site and publishes it to the `gh-pages` branch
+(`.github/workflows/deploy.yml`), which GitHub Pages serves at the live link above.
